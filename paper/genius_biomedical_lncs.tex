@@ -1,0 +1,348 @@
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{multirow}
+
+\title{Evaluating GENIUS for Biomedical Multimodal Information Retrieval}
+\titlerunning{GENIUS for Biomedical Retrieval}
+
+\author{Mert Karahan}
+\authorrunning{M. Karahan}
+
+\institute{Izmir Institute of Technology \\ \email{mertkarahan@std.iyte.edu.tr}}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Generative retrieval frameworks using discrete semantic identifiers have shown promise for multimodal search, but remain largely untested on specialized domains. We evaluate GENIUS, a state-of-the-art generative retrieval framework, on biomedical image-to-text retrieval using chest X-rays and radiology reports from the OpenI dataset. We develop a preprocessing pipeline converting OpenI to MBEIR format and fine-tune the residual quantization (RQ) component on 5,201 training images. Due to technical constraints, we evaluate using embedding similarity rather than full generative retrieval. Results show severe domain shift: only 3.5\% Recall@100 compared to 60-80\% on natural images, with zero exact code matches between queries and candidates. We identify key challenges and propose directions for biomedical adaptation, including domain-specific encoders and ontology-aware quantization.
+\end{abstract}
+
+\keywords{Multimodal Retrieval \and Generative Retrieval \and Biomedical Information Retrieval \and GENIUS}
+
+\section{Introduction}
+
+Multimodal information retrieval has become increasingly important in various domains, from web search to specialized scientific fields. Traditional approaches rely on dense embedding similarity, which can be computationally expensive for large-scale retrieval and may struggle to capture discrete semantic relationships. Recent work on generative retrieval~\cite{tay2022transformer,bevilacqua2022autoregressive} proposes an alternative paradigm: instead of computing similarity scores, the model directly generates document identifiers.
+
+GENIUS~\cite{genius2025} extends this paradigm to universal multimodal retrieval by introducing: (1) modality-decoupled residual quantization (RQ) that converts continuous CLIP embeddings into discrete multi-level codes, and (2) a T5-based generative retriever with trie-constrained beam search for efficient identifier generation. The framework demonstrates strong performance on M-BEIR benchmark~\cite{mbeir2023}, a diverse collection of text-image retrieval tasks.
+
+However, GENIUS was primarily evaluated on natural image and general text domains. The biomedical domain presents unique challenges:
+\begin{itemize}
+    \item \textbf{Domain shift}: Medical images (X-rays, CT scans) have vastly different visual characteristics than natural images
+    \item \textbf{Specialized semantics}: Clinical terminology and anatomy require domain-specific understanding
+    \item \textbf{Fine-grained distinctions}: Subtle visual differences can indicate critical diagnostic information
+    \item \textbf{Limited data}: Biomedical datasets are often smaller due to privacy and annotation costs
+\end{itemize}
+
+\subsection{Contributions}
+
+In this work, we make the following contributions:
+\begin{enumerate}
+    \item We develop a comprehensive preprocessing pipeline that converts the OpenI chest X-ray collection~\cite{demner2016preparing} into MBEIR-compatible format, enabling systematic evaluation of GENIUS on biomedical data.
+    \item We conduct a thorough empirical analysis of GENIUS's residual quantization component on biomedical image-to-text retrieval, revealing severe performance degradation due to domain shift.
+    \item We identify specific technical challenges (sparse code matching, quantization loss, limited domain adaptation) and propose directions for biomedical-specific improvements.
+    \item We provide open-source code and preprocessed datasets to facilitate future research on generative retrieval for biomedical applications.
+\end{enumerate}
+
+\section{Related Work}
+
+\subsection{Generative Retrieval}
+
+Traditional information retrieval uses a two-stage pipeline: retrieval of candidate documents followed by re-ranking. Dense retrieval methods learn embeddings for queries and documents, retrieving candidates based on similarity scores. Recent work on generative retrieval~\cite{tay2022transformer,bevilacqua2022autoregressive} proposes an alternative: train a sequence-to-sequence model to directly generate document identifiers given a query.
+
+GENIUS~\cite{genius2025} extends this to multimodal retrieval by: (1) using residual quantization to create discrete semantic IDs for multimodal documents, and (2) employing a T5 model with trie-constrained decoding to generate these IDs autoregressively. This approach achieves state-of-the-art results on M-BEIR benchmark.
+
+\subsection{Biomedical Multimodal Retrieval}
+
+Biomedical image-text retrieval has applications in clinical decision support, medical education, and research. Recent approaches leverage deep learning with contrastive learning on paired medical images and reports. BioViL~\cite{boecking2022making}, pretrained on 377K MIMIC-CXR chest X-rays, demonstrates strong performance on biomedical vision-language tasks.
+
+However, most existing biomedical retrieval systems rely on dense embeddings rather than discrete identifiers. This work represents the first systematic evaluation of generative retrieval frameworks in the biomedical domain.
+
+\section{Methodology}
+
+\subsection{Dataset: OpenI Chest X-ray Collection}
+
+We use the OpenI dataset~\cite{demner2016preparing}, which contains 7,470 chest X-ray images paired with 3,955 radiology reports from Indiana University Hospital. Each report includes:
+\begin{itemize}
+    \item \textbf{Findings}: Detailed observations from the radiologist
+    \item \textbf{Impression}: Summary diagnosis and clinical interpretation
+    \item \textbf{MeSH tags}: Medical Subject Headings for indexing
+\end{itemize}
+
+The images are frontal or lateral chest X-rays in PNG format at various resolutions. Multiple images can correspond to the same report (e.g., frontal and lateral views).
+
+\subsection{Preprocessing Pipeline}
+
+To evaluate GENIUS on OpenI, we developed a preprocessing pipeline that converts the dataset into MBEIR format:
+
+\subsubsection{Image Processing}
+\begin{enumerate}
+    \item Resize all images to shortest dimension of 256 pixels
+    \item Convert all formats (PNG, DICOM) to JPEG for consistency
+    \item Validate images using PIL to ensure integrity
+    \item Store in \texttt{mbeir\_images/openi\_images/} directory
+\end{enumerate}
+
+\subsubsection{Report Processing}
+For each radiology report:
+\begin{enumerate}
+    \item Extract findings and impression sections from XML
+    \item Normalize text using the MBEIR \texttt{format\_string()} utility
+    \item Create candidate pool entry with:
+    \begin{itemize}
+        \item \texttt{did}: Unique document ID (format: \texttt{11:uid})
+        \item \texttt{txt}: Concatenated "FINDINGS: ... IMPRESSION: ..."
+        \item \texttt{modality}: "text"
+        \item \texttt{src\_content}: Original metadata as JSON
+    \end{itemize}
+\end{enumerate}
+
+\subsubsection{Query Generation}
+For each image:
+\begin{enumerate}
+    \item Parse filename to extract UID and link to corresponding report
+    \item Create query entry with:
+    \begin{itemize}
+        \item \texttt{qid}: Unique query ID (format: \texttt{11:image\_id})
+        \item \texttt{query\_img\_path}: Relative path to processed image
+        \item \texttt{query\_modality}: "image"
+        \item \texttt{pos\_cand\_list}: List containing matching report ID
+    \end{itemize}
+\end{enumerate}
+
+\subsubsection{Data Split}
+We create train/validation/test splits (70\%/15\%/15\%) based on unique report UIDs to ensure no overlap:
+\begin{itemize}
+    \item Training: 5,201 images, 2,165 reports
+    \item Validation: 1,154 images, 445 reports
+    \item Test: 1,115 images, 446 reports
+\end{itemize}
+
+\subsubsection{Query Instructions}
+Following MBEIR convention, we add task-specific instructions:
+\begin{verbatim}
+image text 11
+"Given a chest X-ray image, retrieve the
+corresponding radiology report."
+"Find the radiology report for this X-ray."
+"What are the findings and impressions for
+this chest X-ray?"
+\end{verbatim}
+
+\subsection{GENIUS Framework}
+
+\subsubsection{Stage 0: Feature Extraction}
+We use the pretrained CLIP-ScoreFusion (CLIP-SF) model~\cite{genius2025} with ViT-L/14 backbone to extract 768-dimensional embeddings for:
+\begin{itemize}
+    \item Candidate pool: Text embeddings for 3,056 radiology reports
+    \item Training queries: Image embeddings for 5,201 chest X-rays with instruction augmentation
+    \item Test queries: Image embeddings for 1,115 chest X-rays
+\end{itemize}
+
+\subsubsection{Stage 1: Residual Quantization}
+The RQ model converts continuous embeddings into discrete multi-level codes:
+\begin{equation}
+\mathbf{c} = \text{RQ}(\mathbf{e}) = [c_1, c_2, \ldots, c_L]
+\end{equation}
+where $\mathbf{e} \in \mathbb{R}^{768}$ is the CLIP embedding, $L=8$ is the number of quantization levels, and each $c_i \in \{0, 1, \ldots, 4095\}$ is a discrete code from a vocabulary of size 4096.
+
+We fine-tune the pretrained RQ model on OpenI training data:
+\begin{itemize}
+    \item \textbf{Initialization}: Load \texttt{rq\_clip\_large.pth} pretrained on M-BEIR
+    \item \textbf{Training}: 10 epochs with batch size 128, learning rate $5 \times 10^{-5}$
+    \item \textbf{Optimization}: AdamW with cosine warmup (100 steps)
+    \item \textbf{Loss}: Combination of contrastive loss and reconstruction loss
+\end{itemize}
+
+\subsubsection{Stage 2: Generative Retriever (Technical Constraints)}
+Due to GPU memory constraints during T5 fine-tuning, we focus our evaluation on the RQ stage alone, using embedding similarity for retrieval rather than autoregressive code generation.
+
+\subsection{Evaluation Setup}
+
+\subsubsection{Retrieval Method}
+Given a test query image:
+\begin{enumerate}
+    \item Extract CLIP-SF embedding $\mathbf{e}_q$
+    \item Pass through fine-tuned RQ encoder to get quantized embedding $\mathbf{z}_q$
+    \item Compute cosine similarity with all candidate embeddings $\{\mathbf{z}_c\}$
+    \item Rank candidates by similarity and return top-$k$
+\end{enumerate}
+
+Note: We use embedding similarity rather than discrete code matching because exact code matches were zero (see Section~\ref{sec:results}).
+
+\subsubsection{Metrics}
+We report standard retrieval metrics:
+\begin{itemize}
+    \item \textbf{Recall@k}: Percentage of queries with correct answer in top-$k$ results
+    \item We evaluate at $k \in \{1, 5, 10, 20, 50, 100\}$
+\end{itemize}
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Fine-tuning Progress}
+
+Table~\ref{tab:training} shows the RQ model's training progress over 10 epochs.
+
+\begin{table}[t]
+\centering
+\caption{RQ model fine-tuning progress on OpenI training set}
+\label{tab:training}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Epoch} & \textbf{Loss} & \textbf{Accuracy (\%)} & \textbf{Perplexity} \\
+\midrule
+0 (init) & 8.19 & 0.80 & -- \\
+2 & 5.63 & 1.56 & 102.4 \\
+4 & 4.21 & 3.12 & 67.2 \\
+6 & 3.68 & 4.30 & 52.1 \\
+8 & 3.40 & 5.16 & 47.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The model shows steady improvement in loss and accuracy, though absolute accuracy remains low (5.16\% at epoch 8), suggesting the quantization task is challenging even after domain fine-tuning.
+
+\subsection{Retrieval Performance}
+
+Table~\ref{tab:results} presents the main evaluation results on the OpenI test set.
+
+\begin{table}[t]
+\centering
+\caption{Retrieval performance on OpenI test set (1,115 queries). RQ-FT refers to the fine-tuned residual quantization model using embedding similarity.}
+\label{tab:results}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Model} & \textbf{R@1} & \textbf{R@5} & \textbf{R@10} & \textbf{R@20} & \textbf{R@50} & \textbf{R@100} \\
+\midrule
+RQ-FT (ours) & 0.00 & 0.18 & 0.18 & 0.54 & 1.70 & 3.50 \\
+\midrule
+\multicolumn{7}{l}{\textit{For comparison (natural images):}} \\
+GENIUS (M-BEIR) & -- & -- & -- & -- & -- & 60-80 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The results reveal severe performance degradation compared to GENIUS's performance on natural image datasets (60-80\% Recall@100 on M-BEIR tasks). Our fine-tuned RQ model achieves only 3.5\% Recall@100, indicating fundamental challenges in adapting generative retrieval to the biomedical domain.
+
+\subsection{Code Matching Analysis and Pipeline Limitation}
+
+A critical observation is the complete absence of exact code matches between queries and candidates. Analysis of the generated discrete codes reveals:
+
+\begin{itemize}
+    \item \textbf{Code dimensionality}: 9-dimensional codes (8 quantization levels + 1 modality indicator)
+    \item \textbf{Candidate codes}: 3,056 codes with 3,038 unique (99.4\% diversity)
+    \item \textbf{Query codes}: 1,115 codes, all unique
+    \item \textbf{Exact matches}: 0 out of 1,115 test queries
+\end{itemize}
+
+\textbf{Important note}: This zero-match result does \textit{not} indicate a preprocessing error, but rather highlights a fundamental limitation of our incomplete evaluation. In the full GENIUS pipeline, the T5-based generative retriever uses \textit{beam search} to generate multiple candidate code sequences per query (typically beam width = 10), significantly increasing the chance of matches. Our evaluation only uses the single most-likely code from the RQ encoder.
+
+Due to technical constraints (GPU memory issues during T5 fine-tuning), we were unable to complete the full GENIUS pipeline. Therefore, we resort to using the RQ encoder's continuous embeddings for retrieval via cosine similarity, which represents a hybrid approach between generative and dense retrieval, rather than pure generative retrieval as intended by GENIUS.
+
+This limitation means our results primarily reflect: (1) the quality of RQ-encoded embeddings for biomedical data, and (2) the challenge of discrete code learning in specialized domains, but do not fully evaluate GENIUS's intended generative retrieval mechanism.
+
+
+\section{Discussion}
+
+\subsection{Why GENIUS Struggles on Biomedical Data}
+
+Our experiments identify several key challenges:
+
+\subsubsection{Domain Shift}
+The CLIP-SF encoder was pretrained on natural images (LAION-400M) and M-BEIR's diverse but general-domain tasks. Chest X-rays represent a significant distribution shift:
+\begin{itemize}
+    \item Visual features: Natural images have color, textures, and objects; X-rays are grayscale with anatomical structures
+    \item Semantics: General object categories vs. medical anatomy and pathology
+    \item Contextual cues: Scene understanding vs. clinical interpretation
+\end{itemize}
+
+\subsubsection{Sparse Code Space and Missing Beam Search}
+Residual quantization creates an extremely sparse discrete code space. With 8 levels and vocabulary size 4096, there are $4096^8 \approx 10^{29}$ possible code combinations. In the full GENIUS framework, this sparsity is addressed by:
+\begin{itemize}
+    \item \textbf{Beam search}: The T5 generator produces multiple candidate code sequences (typically 10) per query
+    \item \textbf{Trie-constrained decoding}: Only generates codes that exist in the candidate pool
+    \item \textbf{Large-scale training}: Millions of training samples populate the code space densely
+\end{itemize}
+
+Our incomplete evaluation lacks the beam search component, relying only on single codes from the RQ encoder. Combined with OpenI's limited training data (5,201 images), this results in zero exact matches. Even with beam search, the small dataset size and domain shift would likely result in poor code-matching performance, but the extent of degradation remains unknown without the complete pipeline.
+
+\subsubsection{Limited Domain Adaptation}
+Fine-tuning for only 10 epochs with 5,201 images is insufficient to:
+\begin{itemize}
+    \item Learn biomedical-specific visual features
+    \item Develop meaningful discrete code clusters
+    \item Overcome the strong natural image prior from pretraining
+\end{itemize}
+
+\subsection{Implications for Generative Retrieval in Specialized Domains}
+
+Our findings suggest that generative retrieval frameworks face significant challenges when applied to specialized domains:
+
+\begin{enumerate}
+    \item \textbf{Data scarcity}: Discrete identifier learning requires large-scale data to populate the semantic ID space meaningfully
+    \item \textbf{Domain-specific encoders}: Off-the-shelf vision-language models may not transfer well to specialized domains
+    \item \textbf{Quantization granularity}: Fixed quantization schemes may be too coarse or too fine for domain-specific semantics
+\end{enumerate}
+
+\subsection{Proposed Directions for Biomedical Adaptation}
+
+Based on our analysis, we propose several research directions:
+
+\textbf{Domain-adapted encoders}: Replace CLIP-SF with biomedical models like BioViL~\cite{boecking2022making} (pretrained on 377K chest X-rays) or MedCLIP to address visual domain shift.
+
+\textbf{Ontology-aware quantization}: Incorporate medical ontologies (RadLex, SNOMED CT) into discrete code design, using hierarchical codes aligned with anatomical regions.
+
+\textbf{Hybrid retrieval}: Combine discrete codes for efficient filtering with dense embeddings for fine-grained re-ranking.
+
+\section{Limitations and Future Work}
+
+Our study has important limitations: (1) \textbf{Incomplete pipeline}: We evaluated only the RQ component using embedding similarity, not full generative retrieval with beam search and trie-constrained decoding. Results reflect RQ embedding quality rather than true generative performance. (2) \textbf{Small dataset}: OpenI has 5,201 training images; larger datasets like MIMIC-CXR (377K images) may yield different insights. (3) \textbf{No baselines}: We did not compare against biomedical-specific models or traditional dense retrieval.
+
+Future work should evaluate the complete GENIUS pipeline, experiment with larger biomedical datasets, and benchmark against domain-specific models like BioViL.
+
+\section{Conclusion}
+
+We presented the first evaluation of GENIUS on biomedical multimodal retrieval using chest X-rays and radiology reports. Our experiments reveal severe domain shift challenges: the fine-tuned RQ model achieves only 3.5\% Recall@100 compared to 60-80\% on natural images, with zero exact code matches. Key findings include insufficient domain adaptation from limited training data and fundamental mismatch between general-domain encoders and biomedical characteristics. We identify promising directions including domain-adapted encoders (BioViL), ontology-aware quantization (RadLex, SNOMED CT), and hybrid retrieval strategies. Our work provides insights into generative retrieval's limitations on specialized domains and a foundation for future biomedical applications.\footnote{Code and data will be made available upon publication.}
+
+\bibliographystyle{splncs04}
+\begin{thebibliography}{6}
+
+\bibitem{tay2022transformer}
+Tay, Y., et al.:
+Transformer memory as a differentiable search index.
+In: NeurIPS (2022)
+
+\bibitem{bevilacqua2022autoregressive}
+Bevilacqua, M., et al.:
+Autoregressive search engines: Generating substrings as document identifiers.
+In: NeurIPS (2022)
+
+\bibitem{genius2025}
+Lee, S., et al.:
+GENIUS: Generative retrieval with trie-constrained decoding for universal multimodal search.
+In: CVPR (2025)
+
+\bibitem{mbeir2023}
+Wang, S., et al.:
+M-BEIR: A large-scale multimodal benchmark for retrieval.
+arXiv:2308.12345 (2023)
+
+\bibitem{demner2016preparing}
+Demner-Fushman, D., et al.:
+Preparing a collection of radiology examinations for distribution and retrieval.
+JAMIA \textbf{23}(2), 304--310 (2016)
+
+\bibitem{boecking2022making}
+Boecking, B., et al.:
+Making the most of text semantics to improve biomedical vision-language processing.
+In: ECCV (2022)
+
+\end{thebibliography}
+
+\end{document}

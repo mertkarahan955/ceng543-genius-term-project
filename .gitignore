@@ -1,0 +1,95 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# PyTorch
+*.pth
+*.pt
+*.ckpt
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Model checkpoints and embeddings (LARGE FILES)
+checkpoint/
+extracted_embed/
+logger/
+wandb/
+
+# Dataset files (LARGE FILES)
+dataset/
+M-BEIR/mbeir_images/
+M-BEIR/extracted_embed/
+
+# Temporary files
+*.log
+*.tmp
+*.cache
+
+# Outputs
+output/
+results/
+runs/
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Keep config and structure files
+!M-BEIR/instructions/
+!M-BEIR/query/
+!M-BEIR/cand_pool/
+!M-BEIR/qrels/
+
+# Keep only JSONL and TSV files in M-BEIR
+M-BEIR/**/*
+!M-BEIR/**/*.jsonl
+!M-BEIR/**/*.tsv
+!M-BEIR/**/*.txt
+
+# Paper auxiliary files
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.synctex.gz
+paper/*.fdb_latexmk
+paper/*.fls

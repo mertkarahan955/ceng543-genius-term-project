@@ -1,0 +1,67 @@
+codebook_config:
+  codebook_level: 8
+  codebook_vocab: 4096
+  pool_path: extracted_embed/CLIP_SF/train_openi/pool_SFpretrained_IT_dict.pt
+  quantizer_path: checkpoint/rq_clip_large_epoch_8.pth
+  query_path: extracted_embed/CLIP_SF/train_openi/query_SFpretrained_instruction_IT_dict.pt
+data_config:
+  enable_query_instruct: true
+  hard_neg_num: 0
+  image_size: 224, 224
+  in_batch_neg_num: 0
+  query_instruct_path: instructions/query_instructions.tsv
+  returns: null
+  shuffle_cand: true
+  train_cand_pool_path: cand_pool/local/mbeir_openi_task3_cand_pool.jsonl
+  train_query_data_path: query/train/mbeir_openi_task3_train.jsonl
+  val_cand_pool_path: cand_pool/local/mbeir_openi_task3_cand_pool.jsonl
+  val_query_data_path: query/val/mbeir_openi_task3_val.jsonl
+dataloader_config:
+  num_workers: 4
+  train_batch_size: 16
+  valid_batch_size: 8
+dist_config:
+  dist_url: env://
+evaluator:
+  enable_eval: false
+  eval_freq: 5
+  eval_start: 40
+  print_freq: 10
+experiment:
+  description: ${model.name} ${model.size} ${experiment.instruct_status} ${experiment.exp_name}
+  exp_name: OpenI_Finetune
+  instruct_status: Instruct
+  path_suffix: ${model.short_name}/${model.size}/${experiment.instruct_status}/${experiment.exp_name}/
+hyperparameter_config:
+  alpha: 2
+logger_config:
+  logger_out_dir: logger/${experiment.path_suffix}
+  logger_out_file_name: train_openi.log
+model:
+  ckpt_config:
+    ckpt_dir: checkpoint
+    ckpt_name: GENIUS_t5small.pth
+    resume_training: false
+  clip_vision_model_name: ViT-L/14
+  gather_embeddings: false
+  name: GENIUS_t5small
+  pretrained_clip_model_dir: checkpoint/CLIP/
+  pretrained_config:
+    pretrained_dir: checkpoint/CLIP_SF
+    pretrained_name: clip_sf_large.pth
+    using_pretrained: true
+  short_name: GENIUS_t5small
+  size: Large
+seed: 2023
+trainer_config:
+  eval_steps: 500
+  gradient_accumulation_steps: 1
+  learning_rate: 5e-5
+  num_train_epochs: 10
+  print_freq: 20
+  warmup_steps: 100
+wandb_config:
+  enabled: false
+  experiment_name: ${experiment.description}
+  wandb_key: wandb_key
+  wandb_project: GENIR

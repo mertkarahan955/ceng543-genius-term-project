@@ -1,0 +1,14 @@
+[
+  {
+    "TaskID": 11,
+    "Task": null,
+    "Dataset": "openi_task3",
+    "Split": "test",
+    "Recall@1": 0.0,
+    "Recall@5": 0.0018,
+    "Recall@10": 0.0018,
+    "Recall@20": 0.0054,
+    "Recall@50": 0.017,
+    "Recall@100": 0.035
+  }
+]
